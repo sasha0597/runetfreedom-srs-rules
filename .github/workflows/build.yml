@@ -1,0 +1,51 @@
+name: Build SRS Rule-Sets
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Install geodat2srs
+        run: go install github.com/runetfreedom/geodat2srs@latest
+
+      - name: Download & Convert
+        run: |
+          rm -rf rules
+          mkdir -p dat rules/geoip rules/geosite
+          curl -fL -o dat/geoip.dat https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geoip.dat
+          curl -fL -o dat/geosite.dat https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geosite.dat
+          geodat2srs geoip -i dat/geoip.dat -o rules/geoip --prefix geoip- || geodat2srs geoip dat/geoip.dat rules/geoip
+          geodat2srs geosite -i dat/geosite.dat -o rules/geosite --prefix geosite- || geodat2srs geosite dat/geosite.dat rules/geosite
+          rm -rf dat
+
+      - name: Commit and push rules (clean history)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          
+          # Создаём временную пустую ветку без истории старых коммитов
+          git checkout --orphan latest_branch
+          git add .
+          git commit -m "Update SRS rules"
+          
+          # Удаляем старую ветку main и переименовываем новую на её место
+          git branch -D main
+          git branch -m main
+          
+          # Принудительно перезаписываем репозиторий на GitHub
+          git push -f origin main
